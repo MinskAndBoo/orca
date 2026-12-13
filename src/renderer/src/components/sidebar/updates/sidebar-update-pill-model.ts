@@ -188,7 +188,12 @@ export function deriveSidebarUpdatePillView(
     .filter((g) => g.rows.length > 0)
   const updateAllRows = cliGroups.flatMap((g) => g.rows).filter(isStartable)
   const dismissAppVer = appKind && !appUp && !s.requiredByTeam && !s.requiredByOrca ? appVer : null
-  const liveTargets = session?.targets.filter((x) => hosts.has(x.hostKey)) ?? []
+  // Failed CLIs belong to the status bar alert, so progress and "updated" counts leave them out.
+  const liveTargets =
+    session?.targets.filter((x) => {
+      const h = hosts.get(x.hostKey)
+      return Boolean(h) && h?.runs[x.agent]?.phase !== 'failed'
+    }) ?? []
   const doneN = liveTargets.filter(
     (x) => !isBusy({ run: hosts.get(x.hostKey)?.runs[x.agent] ?? null })
   ).length

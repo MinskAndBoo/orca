@@ -268,6 +268,68 @@ describe('SidebarUpdatePill', () => {
     expect(container.querySelector('[data-sidebar-update-pill]')).toBeNull()
   })
 
+  it('counts only CLIs that updated when others in the same run fail', async () => {
+    const failX = { phase: 'failed' as const, output: 'e', finishedAt: 1 }
+    const runCli = vi.fn(async () => true)
+    setSt({
+      updateStatus: IDLE,
+      agentCliUpdates: H([C, X]),
+      runAgentCliUpdate: runCli,
+      checkAgentCliUpdatesOnOpen: async () => {}
+    })
+    const { container } = render(<SidebarUpdatePillGate />)
+    const pill = () => container.querySelector('[data-sidebar-update-pill]')
+    fireEvent.click(await fBtn('Update'))
+    expect(runCli).toHaveBeenCalledTimes(2)
+    setSt({ agentCliUpdates: H([C, X], { ...runC, ...runX }) })
+    expect(btn('Updating 1/2…')).toBeTruthy()
+    vi.useFakeTimers()
+    setSt({ agentCliUpdates: H([X], { codex: failX }, { claude: true }) })
+    expect(btn('Claude Code updated')).toBeTruthy()
+    expect(screen.queryByText('2 CLIs updated')).toBeNull()
+    act(() => void vi.advanceTimersByTime(DONE_HIDE_MS))
+    act(() => void vi.advanceTimersByTime(EXIT_MS))
+    expect(pill()).toBeNull()
+    vi.useRealTimers()
+
+    // A later update starts a fresh count that leaves out the earlier failure.
+    const kimi = { ...K, runnable: true }
+    setSt({ agentCliUpdates: H([kimi, X], { codex: failX }) })
+    fireEvent.click(await fBtn('Update'))
+    setSt({ agentCliUpdates: H([kimi, X], { kimi: { phase: 'running' }, codex: failX }) })
+    expect(btn('Updating…')).toBeTruthy()
+    setSt({ agentCliUpdates: H([X], { codex: failX }, { kimi: true }) })
+    expect(btn('Kimi Code updated')).toBeTruthy()
+  })
+
+  it('shows progress over updating CLIs only and clears the run when every CLI fails', async () => {
+    const fail = { phase: 'failed' as const, output: 'e', finishedAt: 1 }
+    const D = u('devin')
+    setSt({
+      updateStatus: IDLE,
+      agentCliUpdates: H([C, X, D]),
+      runAgentCliUpdate: vi.fn(async () => true),
+      checkAgentCliUpdatesOnOpen: async () => {}
+    })
+    render(<SidebarUpdatePillGate />)
+    fireEvent.click(await fBtn('Update'))
+    setSt({
+      agentCliUpdates: H([X, D], { codex: fail, devin: { phase: 'running' } }, { claude: true })
+    })
+    expect(btn('Updating 2/2…')).toBeTruthy()
+    setSt({ agentCliUpdates: H([X, D], { codex: fail, devin: fail }, { claude: true }) })
+    expect(btn('Claude Code updated')).toBeTruthy()
+
+    cleanup()
+    setSt({ agentCliUpdates: H([C, X]) })
+    const second = render(<SidebarUpdatePillGate />)
+    fireEvent.click(await fBtn('Update'))
+    setSt({ agentCliUpdates: H([C, X], { ...failC(2), codex: fail }) })
+    expect(second.container.querySelector('[data-sidebar-update-pill]')).toBeNull()
+    setSt({ agentCliUpdates: H([C, X], runC) })
+    expect(btn('Updating…')).toBeTruthy()
+  })
+
   it('hides the pill on an invitation claim and wakes it without a CLI map change', async () => {
     const hosts = H([C, X])
     setSt({ updateStatus: IDLE, agentCliUpdates: hosts })
