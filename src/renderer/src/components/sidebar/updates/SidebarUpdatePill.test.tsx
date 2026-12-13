@@ -88,7 +88,7 @@ describe('SidebarUpdatePill', () => {
   })
 
   it('derives 220px labels, priority, dismissals, UpdateStatus edge cases, and paired web', () => {
-    const fSeen = ['\nclaude\n2', model.cliFailureKey('', 'claude', 1000)]
+    const fSeen = ['\nclaude\n2']
     const dl = (percent: number, automaticDownload = false): UpdateStatus => ({
       state: 'downloading',
       version: '1.5.0',
@@ -101,9 +101,10 @@ describe('SidebarUpdatePill', () => {
     chk({ label: 'Orca ready', title: 'Orca v1.5.0 ready' }, READY)
     chk({ label: 'Downloading 43%' }, dl(42.6))
     chk({ label: 'Preparing…' }, { ...READY, installing: true })
-    chk({ phase: 'failed', label: '1 failed' }, READY, H([C], failC(100)))
-    chk(null, IDLE, H([C], failC(1000)), { seen: fSeen, closedAt: 9e5 })
-    chk({ phase: 'failed' }, IDLE, H([C], failC(2000)), { seen: fSeen, closedAt: 9e5 })
+    chk({ phase: 'offer', label: 'Orca ready', cliGroups: [] }, READY, H([C], failC(100)))
+    chk(null, IDLE, H([C], failC(2000)))
+    chk(null, err({ userInitiated: true }))
+    chk(null, err({ requiredByTeam: true, failurePhase: 'download' }))
     chk({ canDismiss: false, dismissAppVer: null }, { ...READY, requiredByTeam: true }, undefined, {
       dis: '1.5.0'
     })
@@ -199,12 +200,6 @@ describe('SidebarUpdatePill', () => {
     render(<SidebarUpdatePillGate />)
     expect(document.querySelector('[data-sidebar-update-pill]')).toBeNull()
 
-    const dismissUpdate = vi.fn()
-    setSt({ updateStatus: err({ userInitiated: true }), agentCliUpdates: new Map(), dismissUpdate })
-    fireEvent.click(await fBtn('Orca failed'))
-    expect(screen.queryByRole('button', { name: 'Later' })).toBeNull()
-    expect(dismissUpdate).not.toHaveBeenCalled()
-
     const quitBefore = quitAndInstall.mock.calls.length
     const block = { reason: 'running-instances' as const, instances: [] }
     const linux = {
@@ -228,26 +223,16 @@ describe('SidebarUpdatePill', () => {
     }
     expect(quitAndInstall).toHaveBeenCalledTimes(quitBefore)
 
-    runCli.mockClear()
     setSt({
       updateStatus: err({ version: '1.6.0', retryAction: 'install', userInitiated: true }),
-      agentCliUpdates: H([C], failC(3000))
-    })
-    fireEvent.click(btn('Retry'))
-    expect(runCli).toHaveBeenCalledWith({ kind: 'local' }, 'claude')
-    expect(quitAndInstall).toHaveBeenCalledTimes(quitBefore)
-
-    runCli.mockClear()
-    setSt({
-      updateStatus: IDLE,
       agentCliUpdates: H([C, X], {
-        ...failC(4000),
-        codex: { phase: 'failed', output: 'e', finishedAt: 4000 }
+        ...failC(3000),
+        codex: { phase: 'failed', output: 'e', finishedAt: 3000 }
       })
     })
-    fireEvent.click(btn('2 failed'))
-    fireEvent.click(await fBtn('Update all'))
-    expect(runCli).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-sidebar-update-pill]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(quitAndInstall).toHaveBeenCalledTimes(quitBefore)
 
     window.localStorage.clear()
     model.resetPillMemoryCache()
@@ -259,6 +244,28 @@ describe('SidebarUpdatePill', () => {
     expect(model.selectHasSidebarUpdatePill(false, useAppStore.getState().agentCliUpdates)).toBe(
       false
     )
+  })
+
+  it('hides the pill once a CLI it started fails and still follows a retry started elsewhere', async () => {
+    const runCli = vi.fn(
+      async () => (useAppStore.setState({ agentCliUpdates: H([X], runX) }), true)
+    )
+    setSt({
+      updateStatus: IDLE,
+      agentCliUpdates: H([X]),
+      runAgentCliUpdate: runCli,
+      checkAgentCliUpdatesOnOpen: async () => {}
+    })
+    const { container } = render(<SidebarUpdatePillGate />)
+    fireEvent.click(await fBtn('Update'))
+    expect(btn('Updating…')).toBeTruthy()
+    setSt({ agentCliUpdates: H([X], { codex: { phase: 'failed', output: 'e', finishedAt: 1 } }) })
+    expect(container.querySelector('[data-sidebar-update-pill]')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    setSt({ agentCliUpdates: H([X], runX) })
+    expect(btn('Updating…')).toBeTruthy()
+    setSt({ agentCliUpdates: H([], {}, { codex: true }) })
+    expect(container.querySelector('[data-sidebar-update-pill]')).toBeNull()
   })
 
   it('hides the pill on an invitation claim and wakes it without a CLI map change', async () => {

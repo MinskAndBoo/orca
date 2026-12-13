@@ -26,7 +26,6 @@ type PillOpts = { isWeb?: boolean; mem?: PillMem; now?: number; t?: Translate; r
 const DAY = cliCard.AGENT_CLI_UPDATE_CARD_INTERVAL_MS
 const { agentCliUpdateBusy: isBusy, agentCliUpdateStartable: isStartable } = cliRuns
 const { agentCliUpdateOfferKey: offerKey, agentCliUpdateCardWait: cardWait } = cliCard
-export const cliFailureKey = (hk: string, a: Agent, at: number) => `${hk}\n${a}\nfailed\n${at}`
 
 let cachedMem: PillMem | null = null
 let cachedRev = -1
@@ -44,10 +43,7 @@ export function readPillMemory(): PillMem {
   return cachedMem
 }
 export function dismissPillClis(rows: readonly Row[]): void {
-  const keys = rows.flatMap((r) => [
-    ...(offerKey(r) ? [offerKey(r)!] : []),
-    ...(r.run?.phase === 'failed' ? [cliFailureKey(r.hostKey, r.agent, r.run.finishedAt)] : [])
-  ])
+  const keys = rows.flatMap((r) => offerKey(r) ?? [])
   if (!keys.length) {
     return
   }
@@ -101,8 +97,8 @@ export function classifyAppKind(s: UpdateStatus, dv: string | null, cyc: boolean
   if ((s.installOnQuit && s.version) || s.recovery?.kind === 'linux-package-install') {
     return hide ? null : ('ready-man' as const)
   }
-  const quiet = (s.automaticDownload && s.retryAction !== 'install') || (!cyc && !s.version)
-  return hide || (!req && !s.userInitiated && quiet) ? null : ('fail' as const)
+  // Failures live in the status bar alert and the update card, not the sidebar.
+  return null
 }
 
 const isDone = (h: cliRuns.AgentCliUpdateHost | undefined, a: Agent) =>
@@ -148,20 +144,15 @@ export function selectHasSidebarUpdatePill(
   ) {
     return true
   }
-  let mem = o?.mem
-  for (const [hk, h] of hosts) {
+  for (const h of hosts.values()) {
     for (const a of cliDef.AGENT_CLI_UPDATE_AGENTS) {
       const r = h.runs[a]
-      if (
-        r &&
-        (r.phase !== 'failed' ||
-          !(mem ??= readPillMemory()).seen.has(cliFailureKey(hk, a, r.finishedAt)))
-      ) {
+      if (r && r.phase !== 'failed') {
         return true
       }
     }
   }
-  const at = unseenOfferClosedAt(hosts, mem)
+  const at = unseenOfferClosedAt(hosts, o?.mem)
   return at >= 0 && (at <= 0 || Math.min(DAY, Math.max(0, at + DAY - (o?.now ?? Date.now()))) === 0)
 }
 
@@ -185,16 +176,13 @@ export function deriveSidebarUpdatePillView(
     cardWait(keys, mem.memory, mem.memory.closedAt <= 0 ? DAY : (o.now ?? Date.now())) === 0
   const busy = rows.filter(isBusy)
   const localCliBusy = busy.some((r) => r.hostKey === '')
-  const isFail = (r: Row) =>
-    r.run?.phase === 'failed' && !mem.seen.has(cliFailureKey(r.hostKey, r.agent, r.run.finishedAt))
-  const failed = rows.filter(isFail)
   const offers = vis ? rows.filter((r) => r.update && !isBusy(r) && r.run?.phase !== 'failed') : []
   const startable = offers.filter(isStartable)
   const cliGroups = groups
     .map((g) => ({
       ...g,
       rows: g.rows.filter(
-        (r) => isBusy(r) || isFail(r) || (vis && Boolean(r.update) && r.run?.phase !== 'failed')
+        (r) => isBusy(r) || (vis && Boolean(r.update) && r.run?.phase !== 'failed')
       )
     }))
     .filter((g) => g.rows.length > 0)
@@ -206,10 +194,10 @@ export function deriveSidebarUpdatePillView(
   ).length
   const sessionBusy = liveTargets.length > 0 && doneN < liveTargets.length
 
-  let phase: 'updating' | 'failed' | 'offer' | 'done' | null = null
+  let phase: 'updating' | 'offer' | 'done' | null = null
   let label = ''
   let title: string | undefined
-  let ak: 'update' | 'restart' | 'retry' | null = null
+  let ak: 'update' | 'restart' | null = null
 
   if (appUp || busy.length > 0) {
     phase = 'updating'
@@ -223,16 +211,6 @@ export function deriveSidebarUpdatePillView(
           : !appUp && n > 1
             ? t('sidebarPill.prog', 'Updating {{c}}/{{n}}…', { c: Math.min(doneN + 1, n), n })
             : t('agentCliUpdate.updating', 'Updating…')
-  } else if (appKind === 'fail' || failed.length > 0) {
-    phase = 'failed'
-    const count = (appKind === 'fail' ? 1 : 0) + failed.length
-    label = failed.length
-      ? t('statusBar.attention.failed', '{{count}} failed', {
-          count,
-          defaultValue_one: '{{count}} failed'
-        })
-      : t('sidebarPill.orcaFail', 'Orca failed')
-    ak = 'retry'
   } else if (appKind || offers.length > 0) {
     phase = 'offer'
     if (appKind && offers.length > 0) {
@@ -283,18 +261,12 @@ export function deriveSidebarUpdatePillView(
     return null
   }
   const actLabel =
-    ak === 'update'
-      ? t('agentCliUpdate.update', 'Update')
-      : ak === 'restart'
-        ? t('sidebarPill.restart', 'Restart')
-        : t('common.retry', 'Retry')
+    ak === 'update' ? t('agentCliUpdate.update', 'Update') : t('sidebarPill.restart', 'Restart')
   const action = ak
     ? { kind: ak, label: actLabel, disabled: ak === 'restart' && localCliBusy }
     : null
-  const actionRows = phase === 'failed' ? failed : ak === 'update' ? startable : []
-  const canDismiss =
-    (phase === 'offer' || phase === 'failed') &&
-    (Boolean(dismissAppVer) || offers.length > 0 || failed.length > 0)
+  const actionRows = ak === 'update' ? startable : []
+  const canDismiss = phase === 'offer' && (Boolean(dismissAppVer) || offers.length > 0)
   return {
     phase,
     label,

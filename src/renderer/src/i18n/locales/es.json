@@ -35743,7 +35743,6 @@
     "cliMan": "Actualización de {{product}}",
     "details": "Detalles",
     "dl": "Descargando {{p}} %",
-    "orcaFail": "Error al actualizar Orca",
     "prep": "Preparando…",
     "prog": "Actualizando {{c}}/{{n}}…",
     "ready": "Orca listo",

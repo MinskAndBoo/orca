@@ -35125,7 +35125,6 @@
     "cliMan": "{{product}} の更新",
     "details": "詳細",
     "dl": "ダウンロード中 {{p}}%",
-    "orcaFail": "Orca の更新に失敗",
     "prep": "準備中…",
     "prog": "更新中 {{c}}/{{n}}…",
     "ready": "Orca の準備完了",

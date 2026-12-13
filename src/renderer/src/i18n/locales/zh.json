@@ -35125,7 +35125,6 @@
     "cliMan": "{{product}} 更新",
     "details": "详情",
     "dl": "正在下载 {{p}}%",
-    "orcaFail": "Orca 更新失败",
     "prep": "正在准备…",
     "prog": "正在更新 {{c}}/{{n}}…",
     "ready": "Orca 已就绪",

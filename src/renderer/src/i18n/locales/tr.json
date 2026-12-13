@@ -35125,7 +35125,6 @@
     "cliMan": "{{product}} güncellemesi",
     "details": "Ayrıntılar",
     "dl": "İndiriliyor %{{p}}",
-    "orcaFail": "Orca güncellenemedi",
     "prep": "Hazırlanıyor…",
     "prog": "Güncelleniyor {{c}}/{{n}}…",
     "ready": "Orca hazır",

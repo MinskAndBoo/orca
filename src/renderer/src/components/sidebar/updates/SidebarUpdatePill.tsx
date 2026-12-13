@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { CircleAlert, CircleCheck, Clock3, Download, Loader2 } from 'lucide-react'
+import { CircleCheck, Clock3, Download, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { appUpdateNotice } from '@/components/status-bar/attention/attention-update-notices'
@@ -15,7 +15,7 @@ export const DONE_HIDE_MS = 3000
 export const EXIT_MS = 150
 
 const PILL =
-  'mx-2 mb-1.5 flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 text-xs transition-colors'
+  'mx-2 mb-1.5 flex min-h-8 items-center gap-1.5 rounded-lg bg-worktree-sidebar-accent/70 px-2 py-1 text-xs text-worktree-sidebar-foreground transition-colors hover:bg-worktree-sidebar-accent'
 const TRIG =
   'flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left outline-none focus-visible:ring-1 focus-visible:ring-ring'
 
@@ -42,7 +42,8 @@ export function SidebarUpdatePill({ rev = 0, session, onSessionChange, onDismiss
   const paused = open || focused
 
   useEffect(() => {
-    if (session && v?.phase === 'updating' && !v.sessionBusy) {
+    // A failed run leaves no pill; its retry lives in the status bar alert.
+    if (session && (!v?.phase || (v.phase === 'updating' && !v.sessionBusy))) {
       onSessionChange(null)
       return
     }
@@ -68,18 +69,12 @@ export function SidebarUpdatePill({ rev = 0, session, onSessionChange, onDismiss
   }
   const runApp = (startingLocal = false) => {
     const s = updateStatus
-    const err = v.appKind === 'fail' && s.state === 'error' ? s : null
     const card =
       s.state === 'downloaded' &&
       (s.requiredByTeam || s.requiredByOrca || s.installOnQuit || s.teamRestart)
-    if (v.appKind === 'avail' || (err?.failurePhase === 'download' && err.retryable !== false)) {
+    if (v.appKind === 'avail') {
       void window.api.updater.download()
-    } else if (
-      (v.appKind === 'ready' || err?.retryAction === 'install') &&
-      !v.localCliBusy &&
-      !startingLocal &&
-      !card
-    ) {
+    } else if (v.appKind === 'ready' && !v.localCliBusy && !startingLocal && !card) {
       setOpen(false)
       void window.api.updater.quitAndInstall()
     } else {
@@ -105,11 +100,6 @@ export function SidebarUpdatePill({ rev = 0, session, onSessionChange, onDismiss
     const k = v.action?.kind
     if (k === 'restart' || (k === 'update' && v.appKind === 'avail')) {
       runApp(startingLocal)
-    } else if (k === 'retry' && v.appKind === 'fail') {
-      const err = updateStatus.state === 'error' ? updateStatus : null
-      if (!(err?.retryAction === 'install' && (v.localCliBusy || startingLocal))) {
-        runApp(startingLocal)
-      }
     }
   }
   const onDismiss = () => {
@@ -130,19 +120,13 @@ export function SidebarUpdatePill({ rev = 0, session, onSessionChange, onDismiss
   const [Icon, ic] =
     v.phase === 'updating'
       ? [Loader2, 'animate-spin text-muted-foreground motion-reduce:animate-none']
-      : v.phase === 'failed'
-        ? [CircleAlert, '']
-        : v.phase === 'done' || v.appKind === 'ready' || v.appKind === 'ready-man'
-          ? [CircleCheck, 'text-status-success']
-          : v.appKind === 'wait'
-            ? [Clock3, 'text-status-warning-text']
-            : [Download, 'text-muted-foreground']
-  const tone =
-    v.phase === 'failed'
-      ? 'bg-destructive/12 text-destructive hover:bg-destructive/18'
-      : 'bg-worktree-sidebar-accent/70 text-worktree-sidebar-foreground hover:bg-worktree-sidebar-accent'
+      : v.phase === 'done' || v.appKind === 'ready' || v.appKind === 'ready-man'
+        ? [CircleCheck, 'text-status-success']
+        : v.appKind === 'wait'
+          ? [Clock3, 'text-status-warning-text']
+          : [Download, 'text-muted-foreground']
   const appMeta =
-    v.appVer && !['dl', 'prep', 'fail'].includes(v.appKind ?? '') ? `v${v.appVer}` : notice?.status
+    v.appVer && !['dl', 'prep'].includes(v.appKind ?? '') ? `v${v.appVer}` : notice?.status
   const appBtn =
     v.appKind === 'avail'
       ? t('agentCliUpdate.update', 'Update')
@@ -178,7 +162,7 @@ export function SidebarUpdatePill({ rev = 0, session, onSessionChange, onDismiss
           }
         }}
       >
-        <div data-sidebar-update-pill="" data-phase={v.phase} className={cn(PILL, tone)}>
+        <div data-sidebar-update-pill="" data-phase={v.phase} className={PILL}>
           <PopoverTrigger asChild>
             <button type="button" title={v.title} aria-label={v.title ?? v.label} className={TRIG}>
               <Icon className={cn('size-3.5 shrink-0', ic)} />
@@ -189,7 +173,7 @@ export function SidebarUpdatePill({ rev = 0, session, onSessionChange, onDismiss
             <Button
               type="button"
               size="xs"
-              variant={v.phase === 'failed' ? 'destructive-chip' : 'outline'}
+              variant="outline"
               disabled={v.action.disabled}
               onClick={onPrimary}
             >
