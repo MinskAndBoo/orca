@@ -106,15 +106,15 @@ const isDone = (h: cliRuns.AgentCliUpdateHost | undefined, a: Agent) =>
 
 const unseenOfferClosedAt = (hosts: Hosts, mem?: PillMem): number => {
   for (const [hk, h] of hosts) {
-    if (!h.updates.length) {
-      continue
-    }
-    const m = (mem ??= readPillMemory())
-    if (
-      !m.seen.size ||
-      h.updates.some((u) => !m.seen.has(`${hk}\n${u.agent}\n${u.latestVersion}`))
-    ) {
-      return m.memory.closedAt
+    for (const u of h.updates) {
+      // A failed CLI is left to the status bar alert, so its offer can't show the pill.
+      if (h.runs[u.agent]?.phase === 'failed') {
+        continue
+      }
+      const m = (mem ??= readPillMemory())
+      if (!m.seen.has(`${hk}\n${u.agent}\n${u.latestVersion}`)) {
+        return m.memory.closedAt
+      }
     }
   }
   return -1
